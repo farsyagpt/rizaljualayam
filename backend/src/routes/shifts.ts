@@ -14,7 +14,7 @@ router.get('/active/:outletId', (req: Request, res: Response) => {
       WHERE s.outlet_id = ? AND s.status = 'open'
       ORDER BY s.started_at DESC
       LIMIT 1
-    `).get(outletId);
+    `).get(outletId) as any;
 
     res.json({ success: true, data: shift || null });
   } catch (error) {
@@ -33,7 +33,7 @@ router.post('/', (req: Request, res: Response) => {
     // Pastikan tidak ada shift yang sedang aktif
     const existing = db.prepare(`
       SELECT id FROM shifts WHERE outlet_id = ? AND status = 'open' LIMIT 1
-    `).get(outletId);
+    `).get(outletId) as any;
 
     if (existing) {
       return res.status(400).json({ success: false, error: 'Sudah ada shift yang sedang aktif' });
@@ -45,7 +45,7 @@ router.post('/', (req: Request, res: Response) => {
       VALUES (?, ?, ?, ?, 'open')
     `).run(id, outletId, userId, openingCash);
 
-    const shift = db.prepare('SELECT * FROM shifts WHERE id = ?').get(id);
+    const shift = db.prepare('SELECT * FROM shifts WHERE id = ?').get(id) as any;
     res.json({ success: true, data: shift });
   } catch (error) {
     res.status(500).json({ success: false, error: 'Gagal membuka shift' });
@@ -58,7 +58,7 @@ router.put('/:id/close', (req: Request, res: Response) => {
     const { id } = req.params;
     const { closingCash } = req.body;
 
-    const shift = db.prepare('SELECT * FROM shifts WHERE id = ? AND status = "open"').get(id);
+    const shift = db.prepare('SELECT * FROM shifts WHERE id = ? AND status = "open"').get(id) as any;
     if (!shift) {
       return res.status(404).json({ success: false, error: 'Shift tidak ditemukan atau sudah ditutup' });
     }
@@ -66,6 +66,8 @@ router.put('/:id/close', (req: Request, res: Response) => {
     db.prepare(`
       UPDATE shifts SET status = 'closed', ended_at = datetime('now'), closing_cash = ? WHERE id = ?
     `).run(closingCash ?? null, id);
+
+    const closedShift = db.prepare('SELECT * FROM shifts WHERE id = ?').get(id) as any;
 
     // Hitung summary
     const summary = db.prepare(`
@@ -78,7 +80,7 @@ router.put('/:id/close', (req: Request, res: Response) => {
       FROM orders WHERE shift_id = ?
     `).get(id) as any;
 
-    res.json({ success: true, data: { ...shift, ...summary } });
+    res.json({ success: true, data: { ...closedShift, ...summary } });
   } catch (error) {
     res.status(500).json({ success: false, error: 'Gagal menutup shift' });
   }

@@ -1,28 +1,39 @@
-"use strict";
-var __importDefault = (this && this.__importDefault) || function (mod) {
-    return (mod && mod.__esModule) ? mod : { "default": mod };
-};
-Object.defineProperty(exports, "__esModule", { value: true });
-const express_1 = __importDefault(require("express"));
-const cors_1 = __importDefault(require("cors"));
-const dotenv_1 = __importDefault(require("dotenv"));
-const auth_js_1 = __importDefault(require("./routes/auth.js"));
-const orders_js_1 = __importDefault(require("./routes/orders.js"));
-const errorHandler_js_1 = require("./middleware/errorHandler.js");
-dotenv_1.default.config();
-const app = (0, express_1.default)();
+import express from 'express';
+import cors from 'cors';
+import dotenv from 'dotenv';
+import path from 'path';
+import { fileURLToPath } from 'url';
+import authRoutes from './routes/auth.js';
+import orderRoutes from './routes/orders.js';
+import menuRoutes from './routes/menu.js';
+import shiftRoutes from './routes/shifts.js';
+import { errorHandler } from './middleware/errorHandler.js';
+import { seedDatabase } from './db/seed.js';
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+dotenv.config();
+const app = express();
 const port = process.env.PORT || 3001;
-app.use((0, cors_1.default)());
-app.use(express_1.default.json());
+app.use(cors());
+app.use(express.json());
+// Serve static files from POSLITE folder
+app.use(express.static(path.join(__dirname, '../../POSLITE')));
 // Routes
-app.use('/api/auth', auth_js_1.default);
-app.use('/api/orders', orders_js_1.default);
+app.use('/api/auth', authRoutes);
+app.use('/api/orders', orderRoutes);
+app.use('/api/menu', menuRoutes);
+app.use('/api/shifts', shiftRoutes);
 // Health check endpoint
-app.get('/api/health', (req, res) => {
+app.get('/api/health', (_req, res) => {
     res.json({ status: 'ok', message: 'NASHTY OS Backend is running' });
 });
 // Global error handler
-app.use(errorHandler_js_1.errorHandler);
-app.listen(port, () => {
-    console.log(`Server is running on port ${port}`);
-});
+app.use(errorHandler);
+// Seed database and start server
+(async () => {
+    await seedDatabase();
+    app.listen(port, () => {
+        console.log(`🚀 NASHTY OS Backend running on http://localhost:${port}`);
+        console.log(`📊 Health check: http://localhost:${port}/api/health`);
+    });
+})();

@@ -54,48 +54,54 @@ router.post('/', (req: Request, res: Response) => {
     const orderId = generateId();
     const orderNumber = generateOrderNumber(outletId);
 
-    // Insert order
-    db.prepare(`
-      INSERT INTO orders (
-        id, outlet_id, order_number, type, table_number,
-        user_id, shift_id, subtotal,
-        discount_type, discount_value, discount_amount,
-        service_charge_amount, total, notes, status, platform_order_id
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)
-    `).run(
-      orderId, outletId, orderNumber, orderType, tableNumber || null,
-      userId, shiftId, subtotal,
-      discountType || null, discountValue || 0, discountAmount || 0,
-      serviceChargeAmount, total, notes || null, platformOrderId || null
-    );
+    // Insert order, items, modifiers, and payments atomically within a transaction
+    const insertOrderTx = db.transaction((orderData: any) => {
+      db.prepare(`
+        INSERT INTO orders (
+          id, outlet_id, order_number, type, table_number,
+          user_id, shift_id, subtotal,
+          discount_type, discount_value, discount_amount,
+          service_charge_amount, total, notes, status, platform_order_id
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)
+      `).run(
+        orderData.orderId, orderData.outletId, orderData.orderNumber, orderData.orderType, orderData.tableNumber || null,
+        orderData.userId, orderData.shiftId, orderData.subtotal,
+        orderData.discountType || null, orderData.discountValue || 0, orderData.discountAmount || 0,
+        orderData.serviceChargeAmount, orderData.total, orderData.notes || null, orderData.platformOrderId || null
+      );
 
-    // Insert order items
-    const insertItem = db.prepare(`
-      INSERT INTO order_items (id, order_id, menu_item_id, name, price, quantity, item_status, station_id, notes)
-      VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?)
-    `);
-    const insertModifier = db.prepare(`
-      INSERT INTO order_item_modifiers (id, order_item_id, modifier_option_id, name, price_adjustment)
-      VALUES (?, ?, ?, ?, ?)
-    `);
+      const insertItem = db.prepare(`
+        INSERT INTO order_items (id, order_id, menu_item_id, name, price, quantity, item_status, station_id, notes)
+        VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?)
+      `);
+      const insertModifier = db.prepare(`
+        INSERT INTO order_item_modifiers (id, order_item_id, modifier_option_id, name, price_adjustment)
+        VALUES (?, ?, ?, ?, ?)
+      `);
 
-    for (const item of items) {
-      const itemId = generateId();
-      insertItem.run(itemId, orderId, item.menuItemId, item.name, item.price, item.quantity, item.stationId || null, item.notes || null);
+      for (const item of orderData.items) {
+        const itemId = generateId();
+        insertItem.run(itemId, orderData.orderId, item.menuItemId, item.name, item.price, item.quantity, item.stationId || null, item.notes || null);
 
-      for (const mod of (item.modifiers || [])) {
-        insertModifier.run(generateId(), itemId, mod.optionId, mod.name, mod.price_adjustment || 0);
+        for (const mod of (item.modifiers || [])) {
+          insertModifier.run(generateId(), itemId, mod.optionId, mod.name, mod.price_adjustment || 0);
+        }
       }
-    }
 
-    // Insert payments
-    const insertPayment = db.prepare(`
-      INSERT INTO payments (id, order_id, method, amount, change_amount, platform_ref)
-      VALUES (?, ?, ?, ?, ?, ?)
-    `);
-    for (const p of paymentMethods) {
-      insertPayment.run(generateId(), orderId, p.method, p.amount, p.change || 0, p.platformRef || null);
-    }
+      const insertPayment = db.prepare(`
+        INSERT INTO payments (id, order_id, method, amount, change_amount, platform_ref)
+        VALUES (?, ?, ?, ?, ?, ?)
+      `);
+      for (const p of orderData.paymentMethods) {
+        insertPayment.run(generateId(), orderData.orderId, p.method, p.amount, p.change || 0, p.platformRef || null);
+      }
+    });
+
+    insertOrderTx({
+      orderId, outletId, orderNumber, orderType, tableNumber, userId, shiftId, subtotal,
+      discountType, discountValue, discountAmount, serviceChargeAmount, total, notes,
+      platformOrderId, items, paymentMethods
+    });
 
     // Fetch full order
     const order = db.prepare('SELECT * FROM orders WHERE id = ?').get(orderId) as any;
