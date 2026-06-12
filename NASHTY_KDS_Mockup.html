@@ -424,6 +424,7 @@ html,body { height:100%; background:var(--bg); color:var(--txt); font-family:var
 .kds-empty-t { font-size:15px; font-weight:700; }
 .kds-empty-s { font-size:12px; }
 </style>
+<script src="api-client.js"></script>
 </head>
 <body>
 <div class="shell">
@@ -539,58 +540,7 @@ const MIN = 60000;
 // ═══════════════════════════════════════════════════════
 // DEMO DATA
 // ═══════════════════════════════════════════════════════
-let ORDERS = [
-  {
-    id:1, no:'#0188', table:'T03', type:'dine', cashier:'Citra',
-    startTs: NOW - 3*MIN - 20000, status:'active',
-    items:[
-      {n:'Nasi Goreng Spesial', qty:2, mods:['Pedas Sedang'], addons:[], note:''},
-      {n:'Kopi Susu Aren',      qty:1, mods:['Dingin'],       addons:['+Oat Milk'], note:''},
-    ]
-  },
-  {
-    id:2, no:'#0189', table:'T07', type:'dine', cashier:'Budi',
-    startTs: NOW - 12*MIN - 15000, status:'active',
-    items:[
-      {n:'Ayam Bakar Madu', qty:1, mods:['Pedas Extra'], addons:['+Extra Sambal','+Nasi Putih'], note:'Sambalnya pisah ya'},
-      {n:'Rawon Spesial',   qty:2, mods:['Telur Asin'],  addons:[], note:''},
-    ]
-  },
-  {
-    id:3, no:'#0190', table:'TAKE', type:'take', cashier:'Ani',
-    startTs: NOW - 23*MIN - 5000, status:'active',
-    items:[
-      {n:'Sate Ayam 10pcs', qty:1, mods:['Mix'],        addons:['+Extra Sate 5pcs','+Lontong'], note:''},
-      {n:'Es Teh Manis',    qty:2, mods:['Kurang Manis'],addons:[], note:'Tanpa es untuk 1'},
-      {n:'French Fries',    qty:1, mods:['Keju'],        addons:['+Cheese Dip'], note:''},
-    ]
-  },
-  {
-    id:4, no:'#0191', table:'GoFood', type:'gofood', cashier:'Citra',
-    startTs: NOW - 7*MIN, status:'active',
-    items:[
-      {n:'Ayam Geprek',qty:2, mods:['Level 3'],addons:[], note:'Extra pedas beneran'},
-      {n:'Nasi Putih', qty:2, mods:[],          addons:[], note:''},
-      {n:'Lemon Tea',  qty:2, mods:[],          addons:[], note:''},
-    ]
-  },
-  {
-    id:5, no:'#0187', table:'T12', type:'dine', cashier:'Citra',
-    startTs: NOW - 18*MIN, status:'active',
-    items:[
-      {n:'Sop Buntut',     qty:1, mods:[],      addons:['+Extra Kuah'], note:''},
-      {n:'Es Krim Cokelat',qty:2, mods:['Oreo'],addons:['+Extra Scoop'], note:''},
-    ]
-  },
-  {
-    id:6, no:'#0186', table:'T01', type:'dine', cashier:'Budi',
-    startTs: NOW - 28*MIN, status:'active',
-    items:[
-      {n:'Gado-Gado',  qty:1, mods:[], addons:[], note:'Tanpa kacang'},
-      {n:'Jus Alpukat',qty:1, mods:['Large'], addons:[], note:''},
-    ]
-  },
-];
+let ORDERS = [];
 
 let curFilter = 'all';
 let pendingDoneId = null;
@@ -598,7 +548,7 @@ let demoCounter = 7;
 let isDayMode = false;
 
 // ═══════════════════════════════════════════════════════
-// CLOCK
+// CLOCK & POLLING
 // ═══════════════════════════════════════════════════════
 function pad(n){ return String(n).padStart(2,'0'); }
 function tick(){
@@ -607,6 +557,50 @@ function tick(){
     pad(n.getHours())+':'+pad(n.getMinutes())+':'+pad(n.getSeconds());
 }
 setInterval(tick, 1000); tick();
+
+// Fetch orders from backend
+async function fetchOrders() {
+  try {
+    // Set dummy tenant for demo if none exists
+    if (!API.session.tenantId) {
+      API.session.tenantId = 'demo-tenant';
+      API.session.outletId = '185fade6-8030-4b08-899e-6bcd24e4fe65'; 
+    }
+
+    const data = await API.orders.getAll({ kitchenStatus: 'pending' });
+    if (data.success) {
+      const serverOrders = data.orders.map(o => ({
+        id: o.id,
+        no: o.order_number,
+        table: o.table_number || (o.type === 'dine_in' ? 'T01' : 'TAKE'),
+        type: o.type === 'dine_in' ? 'dine' : (o.type === 'take_away' ? 'take' : o.type),
+        cashier: o.cashier_name || 'Kasir',
+        startTs: new Date(o.created_at).getTime(),
+        status: o.status === 'completed' || o.status === 'ready' ? 'done' : 'active',
+        items: o.items.filter(i => i.item_status === 'pending').map(i => {
+           let mods = i.modifier_names ? i.modifier_names.split(', ') : [];
+           return {
+             id: i.id, // we need item id to patch specific item
+             n: i.name,
+             qty: i.quantity,
+             mods: mods.filter(m => !m.startsWith('+')),
+             addons: mods.filter(m => m.startsWith('+')),
+             note: i.notes || ''
+           };
+        })
+      })).filter(o => o.items.length > 0); // only show orders that have pending items
+      
+      // Update ORDERS state
+      ORDERS = serverOrders;
+      render();
+    }
+  } catch (error) {
+    console.error('KDS Fetch Error:', error);
+  }
+}
+// Poll every 5 seconds
+setInterval(fetchOrders, 5000);
+fetchOrders();
 
 // ═══════════════════════════════════════════════════════
 // TIMER + URGENCY
@@ -871,20 +865,31 @@ function showPosNotify(o){
   overlay.classList.add('visible');
 
   document.getElementById('pn-confirm-btn').onclick = confirmDone;
-
   // Prevent closing by clicking outside
   overlay.onclick = (e)=>{ if(e.target===overlay){ /* blocked */ } };
 }
 
-function confirmDone(){
-  if(pendingDoneId === null) return;
+document.getElementById('pn-confirm-btn').onclick = async function(){
+  if(!pendingDoneId) return;
   const o = ORDERS.find(x=>x.id===pendingDoneId);
-  if(o) o.status = 'confirmed';
-  pendingDoneId = null;
+  const btn = document.getElementById('pn-confirm-btn');
+  
+  if(o){
+    btn.innerHTML = 'Memproses...';
+    try {
+      // Panggil backend API untuk menandai order sebagai selesai
+      await API.orders.updateStatus(o.id, { status: 'completed' });
+      o.status = 'done';
+    } catch (e) {
+      alert('Gagal menyelesaikan pesanan: ' + e.message);
+    }
+    btn.innerHTML = '✓ Pesanan Sudah Diserahkan ke Pelanggan';
+  }
+  
   document.getElementById('pos-notify').classList.remove('visible');
   render();
-}
-
+  pendingDoneId = null;
+};
 // ═══════════════════════════════════════════════════════
 // LIVE TIMER UPDATE (every second)
 // ═══════════════════════════════════════════════════════

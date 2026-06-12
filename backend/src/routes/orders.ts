@@ -209,4 +209,81 @@ router.get('/config/:outletId', (req: Request, res: Response) => {
   }
 });
 
+// GET /api/orders — List all orders with filters
+router.get('/', (req: Request, res: Response) => {
+  try {
+    const { outletId, kitchenStatus } = req.query;
+    
+    let queryFilter = "1=1";
+    let params: any[] = [];
+
+    if (outletId) {
+      queryFilter += " AND o.outlet_id = ?";
+      params.push(outletId);
+    }
+
+    if (kitchenStatus) {
+      // Find orders where at least one item has item_status = kitchenStatus
+      queryFilter += " AND EXISTS (SELECT 1 FROM order_items oi WHERE oi.order_id = o.id AND oi.item_status = ?)";
+      params.push(kitchenStatus);
+    }
+
+    const orders = db.prepare(`
+      SELECT o.*, u.name as cashier_name
+      FROM orders o
+      LEFT JOIN users u ON u.id = o.user_id
+      WHERE ${queryFilter}
+      ORDER BY o.created_at ASC
+    `).all(...params) as any[];
+
+    // Attach items to each order
+    const result = orders.map((order: any) => {
+      const items = db.prepare(`
+        SELECT oi.*, 
+          GROUP_CONCAT(oim.name, ', ') as modifier_names
+        FROM order_items oi
+        LEFT JOIN order_item_modifiers oim ON oim.order_item_id = oi.id
+        WHERE oi.order_id = ?
+        GROUP BY oi.id
+      `).all(order.id);
+      return { ...order, items };
+    });
+
+    res.json({ success: true, orders: result });
+  } catch (error) {
+    res.status(500).json({ success: false, error: 'Gagal memuat orders' });
+  }
+});
+
+// PATCH /api/orders/:id/status — Update order status (or item status)
+router.patch('/:id/status', (req: Request, res: Response) => {
+  try {
+    const { id } = req.params;
+    const { status, itemId, itemStatus } = req.body;
+
+    // If itemId is provided, update specific item status
+    if (itemId && itemStatus) {
+      db.prepare('UPDATE order_items SET item_status = ? WHERE id = ?').run(itemStatus, itemId);
+      
+      // Check if all items are completed/ready, then update order status
+      const allItems = db.prepare('SELECT item_status FROM order_items WHERE order_id = ?').all(id) as any[];
+      const allCompleted = allItems.every(i => i.item_status === 'completed' || i.item_status === 'ready');
+      if (allCompleted && allItems.length > 0) {
+         db.prepare('UPDATE orders SET status = ? WHERE id = ?').run('ready', id);
+      }
+    } else if (status) {
+      // Update whole order status
+      db.prepare('UPDATE orders SET status = ? WHERE id = ?').run(status, id);
+      // Update all its items to same status if applicable
+      if (status === 'completed' || status === 'ready') {
+        db.prepare('UPDATE order_items SET item_status = ? WHERE order_id = ?').run(status, id);
+      }
+    }
+
+    res.json({ success: true, message: 'Status berhasil diperbarui' });
+  } catch (error) {
+    res.status(500).json({ success: false, error: 'Gagal memperbarui status' });
+  }
+});
+
 export default router;

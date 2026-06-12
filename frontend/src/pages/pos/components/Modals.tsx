@@ -12,6 +12,7 @@ export function Modals() {
       <PayModal />
       <SuccessModal />
       <VoidModal />
+      <ShiftModal />
     </>
   );
 }
@@ -35,10 +36,10 @@ function OptsModal() {
   let addonPrice = 0;
   Object.keys(selectedAddons).forEach(idx => {
     if (selectedAddons[Number(idx)] && m.addons && m.addons[Number(idx)]) {
-      addonPrice += m.addons[Number(idx)].p;
+      addonPrice += m.addons[Number(idx)].price || m.addons[Number(idx)].p;
     }
   });
-  const grand = m.p + addonPrice;
+  const grand = (m.price || m.p) + addonPrice;
 
   const handleConfirm = () => {
     const sAddons: any[] = [];
@@ -67,8 +68,8 @@ function OptsModal() {
       <div className="mo" style={{ width: 380 }}>
         <div className="mo-h">
           <div>
-            <div className="mo-t">{m.n}</div>
-            <div style={{ fontSize: 12, color: 'var(--txt3)', marginTop: 2 }}>{m.d} · <span style={{ color: 'var(--or)', fontFamily: 'var(--mo)' }}>{formatRupiah(m.p)}</span></div>
+            <div className="mo-t">{m.name || m.n}</div>
+            <div style={{ fontSize: 12, color: 'var(--txt3)', marginTop: 2 }}>{m.description || m.d} · <span style={{ color: 'var(--or)', fontFamily: 'var(--mo)' }}>{formatRupiah(m.price || m.p)}</span></div>
           </div>
           <div className="mo-x" onClick={() => setShowOptsModalId(null)}>
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
@@ -122,9 +123,9 @@ function OptsModal() {
                       <div className="ao-check" style={{ width: 18, height: 18, borderRadius: 5, border: `1.5px solid ${isSel ? 'var(--gn)' : 'var(--brd2)'}`, background: isSel ? 'var(--gn)' : 'var(--sf3)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                         {isSel && <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12" /></svg>}
                       </div>
-                      <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--txt)' }}>{a.n}</span>
+                      <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--txt)' }}>{a.name || a.n}</span>
                     </div>
-                    <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--gn)', fontFamily: 'var(--mo)', background: 'var(--gnL)', border: '1px solid rgba(34,197,94,.2)', borderRadius: 7, padding: '3px 9px' }}>+{formatRupiah(a.p)}</span>
+                    <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--gn)', fontFamily: 'var(--mo)', background: 'var(--gnL)', border: '1px solid rgba(34,197,94,.2)', borderRadius: 7, padding: '3px 9px' }}>+{formatRupiah(a.price || a.p)}</span>
                   </div>
                 );
               })}
@@ -182,7 +183,7 @@ function ItemNoteModal() {
 
 function DiscModal() {
   const { showDiscModal, setShowDiscModal, cart, discount, setDiscount } = usePosStore();
-  const sub = cart.reduce((s, i) => s + i.p * i.qty, 0);
+  const sub = cart.reduce((s, i) => s + (i.price || i.p) * i.qty, 0);
   const [val, setVal] = useState(String(discount));
 
   useEffect(() => {
@@ -289,7 +290,7 @@ function PayModal() {
   const [delivNote, setDelivNote] = useState('');
   const [processing, setProcessing] = useState(false);
 
-  const sub = cart.reduce((s, i) => s + i.p * i.qty, 0);
+  const sub = cart.reduce((s, i) => s + (i.price || i.p) * i.qty, 0);
   const disc = Math.min(discount, sub);
   const base = sub - disc;
   const tax = Math.round(base * 0.11);
@@ -324,46 +325,48 @@ function PayModal() {
 
   const doPay = () => {
     setProcessing(true);
-    setTimeout(() => {
+    setTimeout(async () => {
       const chg = Math.max(0, paid - grand);
-      const newId = history.length ? history[0].id + 1 : 1;
-      const now = new Date();
-      const hh = String(now.getHours()).padStart(2, '0');
-      const mm = String(now.getMinutes()).padStart(2, '0');
-      const yymmdd = String(now.getFullYear()).slice(2) + String(now.getMonth()+1).padStart(2,'0') + String(now.getDate()).padStart(2,'0');
-      const invoiceNo = 'INV-' + yymmdd + '-' + String(newId).padStart(4, '0');
-      const PM_LABELS: any = { cash: 'Tunai', qris: 'QRIS', bca: 'BCA', debit: 'Debit', gofood: 'GoFood', grabfood: 'GrabFood', shopee: 'ShopeeFood', transfer: 'Transfer' };
       
-      const txn = {
-        id: newId,
-        no: invoiceNo,
-        table: tableNo || (orderType === 'dine' ? 'T01' : 'TAKE'),
-        type: orderType,
-        cashier: currentUser ? currentUser.name : 'Kasir',
-        time: hh + ':' + mm,
-        method: PM_LABELS[pmSel] || pmSel,
-        status: 'done',
-        sub: sub,
-        disc: disc,
-        tax: tax,
-        svc: svc,
-        tips: 0,
-        total: grand,
-        member: curMember,
-        delivNote: delivNote,
-        items: cart.map(i => {
-          let mods = i.selectedOpts ? Object.values(i.selectedOpts).flat() : [];
-          if (i.addonNames) mods = mods.concat(i.addonNames.split(', ').map((a: string) => '+' + a));
-          return { id: i.id, n: i.n, qty: i.qty, p: i.p, mods: mods };
-        })
+      const orderPayload = {
+        outletId: '1',
+        userId: currentUser?.id,
+        shiftId: usePosStore.getState().activeShift?.id || 'TEST_SHIFT',
+        orderType: orderType,
+        tableNumber: tableNo || (orderType === 'dine' ? 'T01' : 'TAKE'),
+        platformOrderId: null,
+        items: cart.map(i => ({
+          menuItemId: i.id,
+          name: i.name || i.n,
+          price: i.price || i.p,
+          quantity: i.qty,
+          stationId: i.station_id || 1,
+          notes: i.note,
+          modifiers: i.selectedOpts ? Object.values(i.selectedOpts).flat().map(opt => ({ optionId: 1, name: opt, price_adjustment: 0 })) : []
+        })),
+        payments: [{
+          method: pmSel,
+          amount: paid,
+          change: chg
+        }],
+        discountType: discount > 0 ? 'amount' : null,
+        discountValue: discount,
+        discountAmount: disc,
+        notes: delivNote
       };
-      
-      addHistory(txn);
-      setShowPayModal(false);
-      clearCart();
-      setSuccessData({ grand, chg, delivNote });
-      setShowSuccessModal(true);
-    }, 900);
+
+      const res = await usePosStore.getState().submitOrder(orderPayload);
+      if (res.success) {
+         addHistory(res.data);
+         setShowPayModal(false);
+         clearCart();
+         setSuccessData({ grand, chg, delivNote });
+         setShowSuccessModal(true);
+      } else {
+         usePosStore.getState().showToast('Gagal memproses pesanan: ' + res.error, 'err');
+      }
+      setProcessing(false);
+    }, 500);
   };
 
   return (
@@ -380,7 +383,7 @@ function PayModal() {
             <div className="pm-grid" style={{ gridTemplateColumns: 'repeat(2,1fr)' }}>
               {PMS.map(pm => {
                 const act = pm.id === pmSel ? ' act' : '';
-                const isLocked = pm.delivery && orderType === 'dine';
+                const isLocked = pm.delivery && orderType !== pm.id;
                 const style = isLocked ? { opacity: 0.3, cursor: 'not-allowed', pointerEvents: 'none' as const } : {};
                 return (
                   <div key={pm.id} className={`pmb ${act}`} onClick={() => setPmSel(pm.id)} style={style}>
@@ -439,11 +442,11 @@ function PayModal() {
                 return (
                   <div key={it.cartKey} className="sum-item">
                     <div>
-                      <div className="sum-item-n">{it.n}</div>
+                      <div className="sum-item-n">{it.name || it.n}</div>
                       {mods.length > 0 && <div style={{ fontSize: 11, color: 'var(--or)', marginTop: 2 }}>{mods.join(' · ')}</div>}
-                      <div className="sum-item-q">{it.qty}× {formatRupiah(it.p)}</div>
+                      <div className="sum-item-q">{it.qty}× {formatRupiah(it.price || it.p)}</div>
                     </div>
-                    <div className="sum-item-p">{formatRupiah(it.p * it.qty)}</div>
+                    <div className="sum-item-p">{formatRupiah((it.price || it.p) * it.qty)}</div>
                   </div>
                 );
               })}
@@ -499,13 +502,11 @@ function SuccessModal() {
 }
 
 function VoidModal() {
-  const { showVoidModal, setShowVoidModal, selTxn, setSelTxn, currentUser, updateHistory, addRefund, showToast } = usePosStore();
+  const { showVoidModal, setShowVoidModal, selTxn, setSelTxn, currentUser, updateHistory, addRefund, showToast, verifyManagerPin, voidOrder } = usePosStore();
   const [voidArr, setVoidArr] = useState<string[]>([]);
   const [reason, setReason] = useState('');
   const [doRefund, setDoRefund] = useState(false);
   const [vErr, setVErr] = useState('');
-
-  const managers = STAFF.filter(s => s.role === 'Manager');
 
   useEffect(() => {
     if (showVoidModal) {
@@ -518,34 +519,43 @@ function VoidModal() {
 
   if (!showVoidModal || !selTxn || selTxn.status === 'voided') return null;
 
-  const handlePin = (k: string) => {
+  const handlePin = async (k: string) => {
     if (k === '⌫') setVoidArr(prev => prev.slice(0, -1));
     else if (voidArr.length < 4) {
       const newArr = [...voidArr, k];
       setVoidArr(newArr);
       if (newArr.length === 4) {
         const pinStr = newArr.join('');
-        const matchingManager = managers.find(m => m.pin === pinStr);
-        if (matchingManager) {
-          if (!reason) {
-            setVErr('Pilih alasan void terlebih dahulu.');
+        if (!reason) {
+          setVErr('Pilih alasan void terlebih dahulu.');
+          setVoidArr([]);
+          return;
+        }
+
+        const verifyRes = await verifyManagerPin(pinStr, '1');
+        if (verifyRes.success) {
+          const managerName = verifyRes.data.name;
+          const voidRes = await voidOrder(selTxn.id, reason, managerName);
+          
+          if (voidRes.success) {
+            updateHistory(selTxn.id, {
+              status: 'voided',
+              voidBy: managerName,
+              voidReason: reason,
+              refunded: doRefund,
+              refundAmt: doRefund ? selTxn.total : 0
+            });
+            if (doRefund) {
+              addRefund({ no: selTxn.no, amt: selTxn.total, reason, time: new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) });
+            }
+            setSelTxn({ ...selTxn, status: 'voided', voidBy: managerName, voidReason: reason });
+            setShowVoidModal(false);
+            showToast(`Order ${selTxn.no} di-void${doRefund ? ' + refund' : ''}`, 'err');
+          } else {
+            setVErr(voidRes.error || 'Gagal void order.');
             setVoidArr([]);
-            return;
+            setTimeout(() => setVErr(''), 900);
           }
-          // DO VOID
-          updateHistory(selTxn.id, {
-            status: 'voided',
-            voidBy: matchingManager.name,
-            voidReason: reason,
-            refunded: doRefund,
-            refundAmt: doRefund ? selTxn.total : 0
-          });
-          if (doRefund) {
-            addRefund({ no: selTxn.no, amt: selTxn.total, reason, time: new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) });
-          }
-          setSelTxn({ ...selTxn, status: 'voided', voidBy: matchingManager.name, voidReason: reason });
-          setShowVoidModal(false);
-          showToast(`Order ${selTxn.no} di-void${doRefund ? ' + refund' : ''}`, 'err');
         } else {
           setVErr('PIN Manager salah. Coba lagi.');
           setVoidArr([]);
@@ -602,6 +612,57 @@ function VoidModal() {
             ))}
           </div>
           <button className="btn-cv" onClick={() => setShowVoidModal(false)}>Batalkan</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function ShiftModal() {
+  const { showShiftModal, setShowShiftModal, currentUser, openShift, showToast } = usePosStore();
+  const [cashInStr, setCashInStr] = useState('');
+  const [processing, setProcessing] = useState(false);
+
+  if (!showShiftModal) return null;
+
+  const handleCashChange = (e: any) => {
+    const val = e.target.value.replace(/\D/g, '');
+    setCashInStr(val);
+  };
+
+  const handleOpen = async () => {
+    if (!currentUser) return;
+    setProcessing(true);
+    const res = await openShift('1', currentUser.id, parseInt(cashInStr || '0'));
+    setProcessing(false);
+    if (res.success) {
+      showToast('Shift berhasil dibuka!');
+      setShowShiftModal(false);
+    } else {
+      showToast('Gagal membuka shift: ' + res.error, 'err');
+    }
+  };
+
+  return (
+    <div className="ov">
+      <div className="mo" style={{width: 360}}>
+        <div className="mo-h">
+           <div className="mo-t">Buka Shift Kasir</div>
+        </div>
+        <div className="mo-b">
+           <p style={{fontSize: 13, marginBottom: 15, color: 'var(--txt3)', lineHeight: 1.4}}>
+             Halo <strong>{currentUser?.name}</strong>, silakan masukkan modal awal (petty cash) untuk memulai shift Anda.
+           </p>
+           <input 
+             type="text" 
+             placeholder="Rp 0" 
+             value={cashInStr ? formatRupiah(parseInt(cashInStr)) : ''} 
+             onChange={handleCashChange} 
+             style={{width:'100%', padding: '12px 14px', borderRadius: 8, border: '1px solid var(--brd)', background: 'var(--sf2)', color: 'var(--txt)', fontSize: 18, marginBottom: 15, fontFamily: 'var(--mo)', fontWeight: 800, outline: 'none'}} 
+           />
+           <button onClick={handleOpen} disabled={processing} style={{width:'100%', padding: 13, borderRadius: 10, background: 'var(--or)', color: '#fff', fontSize: 14, fontWeight: 800, border: 'none', cursor: 'pointer', fontFamily: 'var(--fn)'}}>
+             {processing ? 'Membuka...' : 'Buka Shift'}
+           </button>
         </div>
       </div>
     </div>

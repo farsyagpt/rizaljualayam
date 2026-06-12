@@ -1,16 +1,23 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { usePosStore } from '../store';
-import { MENU, icoColor, formatRupiah, ico } from '../mockData';
+import { formatRupiah, ico } from '../mockData';
 
 export function HistoryModule({ isActive }: { isActive: boolean }) {
   const {
-    history,
+    activeShift, history, fetchHistory,
+    menu,
     histFilter, setHistFilter,
     histQ, setHistQ,
     selTxn, setSelTxn,
   } = usePosStore();
 
   const [showVoidModal, setShowVoidModal] = useState(false);
+
+  useEffect(() => {
+    if (isActive && activeShift) {
+      fetchHistory(activeShift.id);
+    }
+  }, [isActive, activeShift, fetchHistory]);
 
   const items = history.filter(h => {
     if (histFilter !== 'all' && h.status !== histFilter) return false;
@@ -105,12 +112,11 @@ export function HistoryModule({ isActive }: { isActive: boolean }) {
                     <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /></svg> Detail Pesanan
                   </div>
                   {selTxn.items.map((it: any, idx: number) => {
-                    const m = MENU.find(x => x.id === it.id) || { ico: 'rice', cat: 'main' };
-                    const clr = icoColor(m.cat);
+                    const m = menu.find((x: any) => x.id === it.id) || { emoji: '🍚', category_id: 1 };
                     return (
                       <div key={idx} className="hd-item">
                         <div style={{ width: 34, height: 34, borderRadius: 8, background: 'var(--sf2)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                          <div style={{ width: 18, height: 18 }} dangerouslySetInnerHTML={{ __html: ico(m.ico, clr) }} />
+                          <div style={{ fontSize: 18 }}>{m.emoji}</div>
                         </div>
                         <div style={{ flex: 1, minWidth: 0 }}>
                           <div className="hd-iname">{it.n}</div>

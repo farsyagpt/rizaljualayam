@@ -7,6 +7,7 @@ import authRoutes from './routes/auth.js';
 import orderRoutes from './routes/orders.js';
 import menuRoutes from './routes/menu.js';
 import shiftRoutes from './routes/shifts.js';
+import dashboardRoutes from './routes/dashboard.js';
 import { errorHandler } from './middleware/errorHandler.js';
 import { seedDatabase } from './db/seed.js';
 
@@ -29,6 +30,7 @@ app.use('/api/auth', authRoutes);
 app.use('/api/orders', orderRoutes);
 app.use('/api/menu', menuRoutes);
 app.use('/api/shifts', shiftRoutes);
+app.use('/api/dashboard', dashboardRoutes);
 
 // Health check endpoint
 app.get('/api/health', (_req, res) => {

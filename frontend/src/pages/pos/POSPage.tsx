@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import './POSPage.css';
-import { STAFF, CATS, MENU, MEMBERS, SEG, HISTORY, REFUNDS, icoColor, formatRupiah, formatRupiahShort, ico } from './mockData';
+import { formatRupiah, formatRupiahShort, ico } from './mockData';
 import { usePosStore } from './store';
 import { Modals } from './components/Modals';
 
@@ -10,15 +10,18 @@ export default function POSPage() {
     currentUser, setCurrentUser,
     loginSel, setLoginSel,
     activeTab, setActiveTab,
-    toastMsg, showToast
+    toastMsg, showToast,
+    staffList, fetchStaff, login, fetchActiveShift
   } = usePosStore();
 
   const [loginPinArr, setLoginPinArr] = useState<string[]>([]);
   const [loginErr, setLoginErr] = useState('');
+  const [isOnline, setIsOnline] = useState(true);
 
-  // Clock
   const [time, setTime] = useState('');
   useEffect(() => {
+    // Ambil data staff untuk outlet 1 (demo)
+    fetchStaff('1');
     const tick = () => {
       const d = new Date();
       const hh = String(d.getHours()).padStart(2, '0');
@@ -31,7 +34,21 @@ export default function POSPage() {
     };
     tick();
     const interval = setInterval(tick, 1000);
-    return () => clearInterval(interval);
+
+    const ping = async () => {
+      try {
+        await fetch('http://localhost:3001/api/auth/outlets');
+        setIsOnline(true);
+      } catch (e) {
+        setIsOnline(false);
+      }
+    };
+    const pInt = setInterval(ping, 15000);
+
+    return () => {
+      clearInterval(interval);
+      clearInterval(pInt);
+    };
   }, []);
 
   // Set theme on body
@@ -53,17 +70,26 @@ export default function POSPage() {
   };
 
   useEffect(() => {
-    if (loginPinArr.length === 4) {
-      if (loginPinArr.join('') === loginSel?.pin) {
-        setCurrentUser(loginSel);
-        setLoginPinArr([]);
-        setLoginSel(null);
-      } else {
-        setLoginErr('PIN salah, coba lagi');
-        setLoginPinArr([]);
-        setTimeout(() => setLoginErr(''), 900);
+    const handleLogin = async () => {
+      if (loginPinArr.length === 4) {
+        const res = await login(loginSel.id, loginPinArr.join(''));
+        if (res.success) {
+          setCurrentUser(res.data);
+          setLoginPinArr([]);
+          setLoginSel(null);
+          // Cek active shift
+          await fetchActiveShift('1');
+          if (!usePosStore.getState().activeShift) {
+             usePosStore.getState().setShowShiftModal(true);
+          }
+        } else {
+          setLoginErr('PIN salah, coba lagi');
+          setLoginPinArr([]);
+          setTimeout(() => setLoginErr(''), 900);
+        }
       }
-    }
+    };
+    handleLogin();
   }, [loginPinArr, loginSel, setCurrentUser, setLoginSel]);
 
   const handleLogout = () => {
@@ -79,6 +105,13 @@ export default function POSPage() {
   const MOON_SVG = `<svg id="ico-moon" style="display:${theme==='day'?'block':'none'}" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>`;
 
   const LOGO_SVG = `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2C8 2 5 5 5 9c0 5 7 13 7 13s7-8 7-13c0-4-3-7-7-7z"/><circle cx="12" cy="9" r="2.5"/></svg>`;
+
+  const getHashColor = (name: string) => {
+    const colors = ['var(--or)', 'var(--bl)', 'var(--gn)', 'var(--pu)', 'var(--rd)'];
+    let hash = 0;
+    for (let i = 0; i < name.length; i++) hash = name.charCodeAt(i) + ((hash << 5) - hash);
+    return colors[Math.abs(hash) % colors.length];
+  };
 
   return (
     <>
@@ -101,13 +134,16 @@ export default function POSPage() {
                   <p style={{ fontSize: 14, color: 'var(--txt3)' }}>Ketuk nama Anda untuk masuk ke sistem</p>
                 </div>
                 <div className="staff-grid" id="staff-grid">
-                  {STAFF.map(s => (
-                    <button key={s.id} className="staff-btn" onClick={() => { setLoginSel(s); setLoginPinArr([]); setLoginErr(''); }}>
-                      <div className="staff-av" style={{ background: `rgba(${hexToRgb(s.color)},.15)`, color: s.color }}>{s.name[0]}</div>
-                      <div className="staff-name">{s.name}</div>
-                      <div className="staff-role">{s.role}</div>
-                    </button>
-                  ))}
+                  {staffList.map((s: any) => {
+                    const clr = getHashColor(s.name);
+                    return (
+                      <button key={s.id} className="staff-btn" onClick={() => { setLoginSel(s); setLoginPinArr([]); setLoginErr(''); }}>
+                        <div className="staff-av" style={{ background: `color-mix(in srgb, ${clr} 15%, transparent)`, color: clr, borderColor: `color-mix(in srgb, ${clr} 30%, transparent)` }}>{s.name[0]}</div>
+                        <div className="staff-name">{s.name}</div>
+                        <div className="staff-role">{s.role}</div>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
             ) : (
@@ -126,7 +162,7 @@ export default function POSPage() {
                     <div key={i} className={`pdot ${i < loginPinArr.length ? 'on' : ''}`} />
                   ))}
                 </div>
-                <div className="pin-err">{loginErr}</div>
+                <div key={loginErr ? Math.random() : 'err'} className="pin-err">{loginErr}</div>
 
                 <div className="pin-pad">
                   {['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', 'DEL'].map(k => {
@@ -173,11 +209,14 @@ export default function POSPage() {
               </div>
             </div>
             <div className="tb-right">
-              <div className="online-chip"><div className="ondot"></div><span className="online-t">Online</span></div>
+              <div className="online-chip" style={!isOnline ? { background: 'var(--rdL)', borderColor: 'rgba(239, 68, 68, .18)'} : {}}>
+                <div className="ondot" style={!isOnline ? { background: 'var(--rd)', animation: 'none' } : {}}></div>
+                <span className="online-t" style={!isOnline ? { color: 'var(--rd)' } : {}}>{isOnline ? 'Online' : 'Offline'}</span>
+              </div>
               <div className="clk" id="clk">{time.split(' • ')[0]}</div>
               <button className="theme-btn" onClick={toggleTheme} dangerouslySetInnerHTML={{ __html: SUN_SVG + MOON_SVG }} />
               <div className="user-pill">
-                <div className="user-av" id="user-av" style={{ background: `rgba(${hexToRgb(currentUser.color)},.15)`, color: currentUser.color }}>{currentUser.name[0]}</div>
+                <div className="user-av" id="user-av">{currentUser.name[0]}</div>
                 <span className="user-nm" id="user-nm">{currentUser.name}</span>
               </div>
               <button className="btn-logout" onClick={handleLogout}>
@@ -211,12 +250,7 @@ export default function POSPage() {
   );
 }
 
-function hexToRgb(hex: string) {
-  const r = parseInt(hex.slice(1, 3), 16),
-        g = parseInt(hex.slice(3, 5), 16),
-        b = parseInt(hex.slice(5, 7), 16);
-  return `${r},${g},${b}`;
-}
+
 
 // STUBS for Modules (Will expand next)
 import { PosModule } from './modules/PosModule';

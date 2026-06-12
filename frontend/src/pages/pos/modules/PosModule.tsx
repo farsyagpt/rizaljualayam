@@ -1,9 +1,10 @@
-import React, { useState } from 'react';
+import React, { useEffect, useDeferredValue } from 'react';
 import { usePosStore } from '../store';
-import { CATS, MENU, icoColor, formatRupiah, formatRupiahShort, ico } from '../mockData';
+import { icoColor, formatRupiah, ico } from '../mockData';
 
 export function PosModule({ isActive }: { isActive: boolean }) {
   const {
+    cats, menu, fetchMenu,
     curCat, setCurCat,
     searchMenuQ, setSearchMenuQ,
     favorites, toggleFav,
@@ -15,9 +16,20 @@ export function PosModule({ isActive }: { isActive: boolean }) {
     setShowOptsModalId, setShowItemNoteKey, setShowPayModal, setShowMemModal
   } = usePosStore();
 
+  useEffect(() => {
+    fetchMenu('1');
+  }, [fetchMenu]);
+
+  // Handle default category
+  useEffect(() => {
+    if (cats.length > 0 && (!curCat || curCat === 'main')) {
+      setCurCat(cats[0].id);
+    }
+  }, [cats, curCat, setCurCat]);
+
   // Cart totals calculation
   const calcT = () => {
-    const sub = cart.reduce((s, i) => s + i.p * i.qty, 0);
+    const sub = cart.reduce((s, i) => s + (i.price || i.p) * i.qty, 0);
     const disc = Math.min(discount, sub);
     const base = sub - disc;
     const tax = Math.round(base * 0.11);
@@ -39,10 +51,11 @@ export function PosModule({ isActive }: { isActive: boolean }) {
   };
 
   // Render menu items
-  const sq = searchMenuQ.toLowerCase();
-  const items = MENU.filter(m => {
-    const catOk = searchMenuQ ? true : (curCat === 'fav' ? favorites.has(m.id) : m.cat === curCat);
-    const srchOk = !searchMenuQ || m.n.toLowerCase().includes(sq);
+  const deferredQ = useDeferredValue(searchMenuQ);
+  const sq = deferredQ.toLowerCase();
+  const items = menu.filter((m: any) => {
+    const catOk = deferredQ ? true : (curCat === 'fav' ? favorites.has(m.id) : m.category_id === curCat);
+    const srchOk = !deferredQ || m.name.toLowerCase().includes(sq);
     return catOk && srchOk;
   });
 
@@ -52,11 +65,15 @@ export function PosModule({ isActive }: { isActive: boolean }) {
         {/* MENU PANEL */}
         <div className="menu-panel">
           <div className="cat-strip" id="cat-strip">
-            {CATS.map(c => {
-              const cnt = MENU.filter(m => m.cat === c.id).length;
+            <button className={`cbt ${curCat === 'fav' ? 'act' : ''}`} onClick={() => { setCurCat('fav'); setSearchMenuQ(''); }}>
+              <span style={{fontSize: 14}}>⭐</span> Favorit <span className="cat-ct">{favorites.size}</span>
+            </button>
+            {cats.map((c: any) => {
+              const cnt = menu.filter((m: any) => m.category_id === c.id).length;
+              const isAddonCat = c.name.toLowerCase().includes('add');
               return (
-                <button key={c.id} className={`cbt ${c.id === curCat ? 'act' : ''}`} onClick={() => { setCurCat(c.id); setSearchMenuQ(''); }}>
-                  <span dangerouslySetInnerHTML={{ __html: c.svg }} /> {c.label} <span className="cat-ct">{c.id === 'fav' ? favorites.size : cnt}</span>
+                <button key={c.id} data-cat={isAddonCat ? 'addon' : 'main'} className={`cbt ${c.id === curCat ? 'act' : ''}`} onClick={() => { setCurCat(c.id); setSearchMenuQ(''); }}>
+                  <span style={{fontSize: 14}}>{c.emoji}</span> {c.name} <span className="cat-ct">{cnt}</span>
                 </button>
               );
             })}
@@ -70,27 +87,31 @@ export function PosModule({ isActive }: { isActive: boolean }) {
           </div>
           <div className="menu-grid" id="menu-grid">
             {!items.length && <div style={{ gridColumn: '1/-1', textAlign: 'center', padding: '32px', color: 'var(--txt3)', fontSize: '13px' }}>Tidak ada menu ditemukan</div>}
-            {items.map(m => {
-              const isAddon = m.cat === 'addon';
-              const qty = cart.filter(i => i.id === m.id).reduce((s, i) => s + i.qty, 0);
-              const clr = icoColor(m.cat);
-              const hasOpts = m.opts && m.opts.length > 0;
-              const hasAddons = m.addons && m.addons.length > 0;
+            {items.map((m: any) => {
+              const qty = cart.filter((i: any) => i.id === m.id).reduce((s: number, i: any) => s + i.qty, 0);
+              const clr = '#E4540C';
+              const hasOpts = m.modifier_groups && m.modifier_groups.length > 0;
+              const isAddon = cats.find((c: any) => c.id === m.category_id)?.name.toLowerCase().includes('add') || false;
               const OPTS_SVG = `<svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>`;
 
               return (
                 <div key={m.id} className={`mcard ${m.sold ? 'sold' : ''} ${isAddon ? 'addon-c' : ''}`} onClick={() => handleMenuClick(m)}>
                   <div className="mc-img">
-                    <div className="mc-ph"><div style={{ width: 32, height: 32 }} dangerouslySetInnerHTML={{ __html: ico(m.ico, clr) }} /><span>Foto produk</span></div>
+                    <div className="mc-ph">
+                      <div style={{ fontSize: 32 }}>{m.emoji}</div>
+                    </div>
                     {m.sold && <div className="mc-sold-ov"><div className="mc-sold-b">Habis</div></div>}
                     {qty > 0 && <div className="mc-qty-b">{qty}</div>}
-                    {(hasOpts || hasAddons) && <div className="mc-opts-b" dangerouslySetInnerHTML={{ __html: OPTS_SVG + ' Opsi' }} />}
+                    {hasOpts && <div className="mc-opts-b" dangerouslySetInnerHTML={{ __html: OPTS_SVG + ' Opsi' }} />}
+                    <div className={`mc-star ${favorites.has(m.id) ? 'mc-star-on' : ''}`} onClick={(e) => { e.stopPropagation(); toggleFav(m.id); }}>
+                      <svg width="12" height="12" viewBox="0 0 24 24" fill={favorites.has(m.id) ? "var(--ye)" : "none"} stroke={favorites.has(m.id) ? "var(--ye)" : "currentColor"} strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" /></svg>
+                    </div>
                   </div>
                   <div className="mc-body">
-                    <div className="mc-name">{m.n}</div>
-                    <div className="mc-desc">{m.d}</div>
+                    <div className="mc-name">{m.name}</div>
+                    <div className="mc-desc">{m.description || ''}</div>
                     <div className="mc-footer">
-                      <div className={isAddon ? 'mc-price-pu' : 'mc-price'}>{formatRupiah(m.p)}</div>
+                      <div className={isAddon ? 'mc-price-pu' : 'mc-price'}>{formatRupiah(m.price)}</div>
                     </div>
                   </div>
                 </div>
@@ -133,12 +154,12 @@ export function PosModule({ isActive }: { isActive: boolean }) {
               return (
                 <div key={item.cartKey} className="ci">
                   <div className="ci-info">
-                    <div className="ci-name">{item.n}</div>
+                    <div className="ci-name">{item.name || item.n}</div>
                     {opts && <div className="ci-opts">{opts}</div>}
                     {addonStr && <div className="ci-opts" style={{ color: 'var(--gn)' }}>+{addonStr}</div>}
                     {noted && <div className="ci-note-tag">{item.note}</div>}
-                    <div className="ci-unitp">{formatRupiah(item.p)}</div>
-                    <div className="ci-totalp">{formatRupiah(item.p * item.qty)}</div>
+                    <div className="ci-unitp">{formatRupiah(item.price || item.p)}</div>
+                    <div className="ci-totalp">{formatRupiah((item.price || item.p) * item.qty)}</div>
                   </div>
                   <div className="ci-right">
                     <div className="ci-qty">

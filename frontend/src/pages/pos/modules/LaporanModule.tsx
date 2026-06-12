@@ -171,6 +171,24 @@ export function LaporanModule({ isActive }: { isActive: boolean }) {
             <LstRow lbl="Total Refund Hari Ini" val={formatRupiah(tRefund)} vc={tRefund > 0 ? 'rd' : ''} />
           </div>
         </div>
+
+        <div style={{ marginTop: 24, paddingBottom: 24 }}>
+          <button onClick={async () => {
+             const shiftId = usePosStore.getState().activeShift?.id;
+             if (!shiftId) return;
+             if (!confirm('Apakah Anda yakin ingin menutup shift ini?')) return;
+             const res = await usePosStore.getState().closeShift(shiftId, pettyCash);
+             if (res.success) {
+               usePosStore.getState().showToast('Shift berhasil ditutup', 'ok');
+               usePosStore.getState().clearCart();
+               usePosStore.getState().setActiveTab('pos');
+             } else {
+               usePosStore.getState().showToast('Gagal menutup shift', 'err');
+             }
+          }} style={{ width: '100%', padding: 16, borderRadius: 12, background: 'var(--rd)', color: '#fff', fontSize: 15, fontWeight: 800, border: 'none', cursor: 'pointer', fontFamily: 'var(--fn)' }}>
+            Tutup Shift & Cetak Z-Report
+          </button>
+        </div>
       </div>
     </div>
   );

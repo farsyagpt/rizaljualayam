@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import { HISTORY as INITIAL_HISTORY, REFUNDS as INITIAL_REFUNDS } from './mockData';
+
+const API_URL = 'http://localhost:3001/api';
 
 export const usePosStore = create(
   persist(
@@ -8,11 +9,81 @@ export const usePosStore = create(
       theme: 'day',
       toggleTheme: () => set((state: any) => ({ theme: state.theme === 'day' ? 'dark' : 'day' })),
 
+      staffList: [],
+      fetchStaff: async (outletId: string) => {
+        try {
+          const res = await fetch(`${API_URL}/auth/staff/${outletId}`);
+          const data = await res.json();
+          if (data.success) set({ staffList: data.data });
+        } catch (e) { console.error(e); }
+      },
+
       currentUser: null as any,
       setCurrentUser: (user: any) => set({ currentUser: user }),
 
       loginSel: null as any,
       setLoginSel: (staff: any) => set({ loginSel: staff }),
+
+      login: async (userId: string, pin: string) => {
+        try {
+          const res = await fetch(`${API_URL}/auth/login`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ userId, pin })
+          });
+          return await res.json();
+        } catch (e) { return { success: false, error: 'Network error' }; }
+      },
+
+      activeShift: null,
+      setActiveShift: (shift: any) => set({ activeShift: shift }),
+      fetchActiveShift: async (outletId: string) => {
+        try {
+          const res = await fetch(`${API_URL}/shifts/active/${outletId}`);
+          const data = await res.json();
+          if (data.success) set({ activeShift: data.data });
+        } catch (e) { console.error(e); }
+      },
+      openShift: async (outletId: string, userId: string, openingCash: number) => {
+        try {
+          const res = await fetch(`${API_URL}/shifts`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ outletId, userId, openingCash })
+          });
+          const data = await res.json();
+          if (data.success) {
+            set({ activeShift: data.data });
+          }
+          return data;
+        } catch (e) { return { success: false, error: 'Network error' }; }
+      },
+      closeShift: async (shiftId: string, closingCash: number) => {
+        try {
+          const res = await fetch(`${API_URL}/shifts/${shiftId}/close`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ closingCash })
+          });
+          const data = await res.json();
+          if (data.success) {
+            set({ activeShift: null, currentUser: null, loginSel: null });
+          }
+          return data;
+        } catch (e) { return { success: false, error: 'Network error' }; }
+      },
+
+      cats: [],
+      menu: [],
+      fetchMenu: async (outletId: string) => {
+        try {
+          const res = await fetch(`${API_URL}/menu/outlet/${outletId}`);
+          const data = await res.json();
+          if (data.success) {
+            set({ cats: data.data.categories, menu: data.data.items });
+          }
+        } catch (e) { console.error(e); }
+      },
 
       activeTab: 'pos',
       setActiveTab: (tab: string) => set({ activeTab: tab }),
@@ -74,10 +145,73 @@ export const usePosStore = create(
       tableNo: '',
       setTableNo: (t: string) => set({ tableNo: t }),
 
-      history: INITIAL_HISTORY,
-      refunds: INITIAL_REFUNDS,
+      history: [],
+      refunds: [],
       pettyCashStart: 500000,
       pettyCash: 500000,
+      submitOrder: async (orderData: any) => {
+        try {
+          const res = await fetch(`${API_URL}/orders`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(orderData)
+          });
+          return await res.json();
+        } catch (e) { return { success: false, error: 'Network error' }; }
+      },
+      verifyManagerPin: async (pin: string, outletId: string) => {
+        try {
+          const res = await fetch(`${API_URL}/auth/verify-manager-pin`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ pin, outletId })
+          });
+          return await res.json();
+        } catch (e) { return { success: false, error: 'Network error' }; }
+      },
+      voidOrder: async (orderId: string, reason: string, voidBy: string) => {
+        try {
+          const res = await fetch(`${API_URL}/orders/${orderId}/void`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ reason, voidBy })
+          });
+          return await res.json();
+        } catch (e) { return { success: false, error: 'Network error' }; }
+      },
+      fetchHistory: async (shiftId: string) => {
+        try {
+          const res = await fetch(`${API_URL}/orders/shift/${shiftId}`);
+          const data = await res.json();
+          if (data.success) {
+            const mapped = data.data.map((o: any) => ({
+              id: o.id,
+              no: o.order_number,
+              status: o.status, 
+              time: new Date(o.created_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }),
+              type: o.type,
+              table: o.table_number,
+              cashier: o.cashier_name || '-',
+              method: o.payments_raw ? o.payments_raw.split('|')[0].split(':')[0] : '-',
+              total: o.total,
+              sub: o.subtotal,
+              disc: o.discount_amount,
+              tax: 0,
+              svc: o.service_charge_amount,
+              voidBy: o.void_by,
+              voidReason: o.void_reason,
+              items: o.items.map((i: any) => ({
+                id: i.menu_item_id,
+                n: i.name,
+                qty: i.quantity,
+                p: i.price,
+                mods: i.modifier_names ? i.modifier_names.split(', ') : []
+              }))
+            }));
+            set({ history: mapped });
+          }
+        } catch (e) { console.error(e); }
+      },
       addHistory: (txn: any) => set((state: any) => ({ history: [txn, ...state.history] })),
       updateHistory: (id: number, updates: any) => set((state: any) => {
         const newHist = [...state.history];
@@ -120,18 +254,32 @@ export const usePosStore = create(
       showSuccessModal: false,
       setShowSuccessModal: (show: boolean) => set({ showSuccessModal: show }),
       
+      showShiftModal: false,
+      setShowShiftModal: (show: boolean) => set({ showShiftModal: show }),
+
       successData: null as any,
       setSuccessData: (data: any) => set({ successData: data }),
 
       toastMsg: null as { msg: string, type: string } | null,
-      showToast: (msg: string, type = 'ok') => {
-        set({ toastMsg: { msg, type } });
-        setTimeout(() => set({ toastMsg: null }), 3000);
-      }
+      toastQueue: [] as { msg: string, type: string, id: number }[],
+      showToast: (msg: string, type = 'ok') => set((state: any) => {
+        const newQ = [...state.toastQueue, { msg, type, id: Date.now() }];
+        if (!state.toastMsg) {
+          setTimeout(() => get().dequeueToast(), 2500);
+          return { toastMsg: newQ[0], toastQueue: newQ.slice(1) };
+        }
+        return { toastQueue: newQ };
+      }),
+      dequeueToast: () => set((state: any) => {
+        if (state.toastQueue.length > 0) {
+          setTimeout(() => get().dequeueToast(), 2500);
+          return { toastMsg: state.toastQueue[0], toastQueue: state.toastQueue.slice(1) };
+        }
+        return { toastMsg: null };
+      })
     }),
     {
       name: 'nashty-pos-storage',
-      // Optionally skip persisting UI toggles/modals to avoid getting stuck
       partialize: (state: any) => ({
         history: state.history,
         refunds: state.refunds,
